@@ -15,7 +15,10 @@ struct WorkspaceView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
                 .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(.dark, for: .navigationBar)
         }
+        // The queue is dark in both appearances, so its buttons and title must be light.
+        .environment(\.colorScheme, .dark)
         .inspector(isPresented: $workspace.inspectorVisible) {
             InspectorPanel(workspace: workspace)
                 .inspectorColumnWidth(min: 340, ideal: Layout.inspector, max: 460)

@@ -13,6 +13,8 @@ final class MatroskaReader {
     private var textBudget = 2_000_000
     private var file = FileInspection()
     private var videoFound = false
+    private var tracksRead = false
+    private var index: [UInt64] = []
 
     private init(handle: FileHandle) { self.handle = handle }
 
@@ -26,7 +28,8 @@ final class MatroskaReader {
             let item = try reader.element(at: position, end: end)
             if item.id == 0x18538067 {
                 try reader.segment(item.payload)
-                guard reader.videoFound || !reader.file.tracks.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+                // An incomplete list would silently drop audio or subtitles.
+                guard reader.tracksRead, reader.videoFound || !reader.file.tracks.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
                 return reader.file
             }
             position = item.payload.upperBound
@@ -65,8 +68,8 @@ final class MatroskaReader {
         let size = try vint(isID: false)
         let start = offset + UInt64(cursor)
         let length = size == UInt64.max ? end - start : size
-        guard length <= end - start else { throw CocoaError(.fileReadCorruptFile) }
-        return Element(id: id, payload: start..<(start + length))
+        // A file that was cut off ends before its last elements do.
+        return Element(id: id, payload: start..<(start + min(length, end - start)))
     }
 
     private func children(_ item: Element?) throws -> [Element] {
@@ -108,37 +111,60 @@ final class MatroskaReader {
 
     private func segment(_ range: Range<UInt64>) throws {
         var offset = range.lowerBound
-        while offset < range.upperBound {
-            let item = try element(at: offset, end: range.upperBound)
-            offset = item.payload.upperBound
-            switch item.id {
-            case 0x1549A966:
-                let info = try children(item)
-                if let ticks = try real(info, 0x4489) {
-                    let scale = try integer(info, 0x2AD7B1) ?? 1_000_000
-                    file.duration = FileInspection.timestamp(ticks * Double(scale) / 1e9)
-                }
-                file.tags["title"] = try string(info, 0x7BA9)
-                file.tags["encoder"] = try string(info, 0x5741)
-                if let raw = try integer(info, 0x4461) {
-                    let date = Date(timeIntervalSinceReferenceDate: Double(Int64(bitPattern: raw)) / 1e9)
-                    file.tags["creation"] = ISO8601DateFormatter().string(from: date)
-                }
-            case 0x1654AE6B:
-                for entry in try children(item) where entry.id == 0xAE { try track(entry) }
-            case 0x1043A770:
-                var chosen: [Element]?
-                for edition in try children(item) where edition.id == 0x45B9 {
-                    let fields = try children(edition)
-                    if try integer(fields, 0x45BD) == 1 { continue }
-                    if chosen == nil { chosen = fields }
-                    if try integer(fields, 0x45DB) == 1 { chosen = fields; break }
-                }
-                if let chosen { try chapters(chosen, depth: 0) }
-            case 0x1254C367:
-                for entry in try children(item) where entry.id == 0x7373 { try tags(entry) }
-            default: break // Skip clusters, attachments and cues by size.
+        var visited = Set<UInt64>()
+        do {
+            while offset < range.upperBound {
+                let item = try element(at: offset, end: range.upperBound)
+                visited.insert(offset)
+                offset = item.payload.upperBound
+                try section(item)
             }
+        } catch {
+            try Task.checkCancellation()
+            // One damaged place must not hide the rest. The index at the start lists the other sections.
+            ActivityLog.app.write("Matroska data at \(offset) is damaged.")
+            budget = max(budget, 50_000)
+            for position in index where position < range.upperBound - range.lowerBound {
+                let target = range.lowerBound + position
+                guard visited.insert(target).inserted, let item = try? element(at: target, end: range.upperBound) else { continue }
+                try? section(item)
+            }
+        }
+    }
+
+    private func section(_ item: Element) throws {
+        switch item.id {
+        case 0x114D9B74:
+            for entry in try children(item) where entry.id == 0x4DBB {
+                if let position = try integer(try children(entry), 0x53AC) { index.append(position) }
+            }
+        case 0x1549A966:
+            let info = try children(item)
+            if let ticks = try real(info, 0x4489) {
+                let scale = try integer(info, 0x2AD7B1) ?? 1_000_000
+                file.duration = FileInspection.timestamp(ticks * Double(scale) / 1e9)
+            }
+            file.tags["title"] = try string(info, 0x7BA9)
+            file.tags["encoder"] = try string(info, 0x5741)
+            if let raw = try integer(info, 0x4461) {
+                let date = Date(timeIntervalSinceReferenceDate: Double(Int64(bitPattern: raw)) / 1e9)
+                file.tags["creation"] = ISO8601DateFormatter().string(from: date)
+            }
+        case 0x1654AE6B:
+            for entry in try children(item) where entry.id == 0xAE { try track(entry) }
+            tracksRead = true
+        case 0x1043A770:
+            var chosen: [Element]?
+            for edition in try children(item) where edition.id == 0x45B9 {
+                let fields = try children(edition)
+                if try integer(fields, 0x45BD) == 1 { continue }
+                if chosen == nil { chosen = fields }
+                if try integer(fields, 0x45DB) == 1 { chosen = fields; break }
+            }
+            if let chosen { try chapters(chosen, depth: 0) }
+        case 0x1254C367:
+            for entry in try children(item) where entry.id == 0x7373 { try tags(entry) }
+        default: break // Skip clusters, attachments and cues by size.
         }
     }
 

@@ -95,6 +95,86 @@ final class ImportTests: XCTestCase {
         }
     }
 
+    func testDamagedMatroskaKeepsReadableSections() async throws {
+        let url = try XCTUnwrap(Bundle(for: ImportTests.self).url(forResource: "Dune.2021.720p", withExtension: "mkv"))
+        let whole = try Data(contentsOf: url)
+        let intact = await FileInspection.read(url)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cluster = try XCTUnwrap(whole.range(of: Data([0x1F, 0x43, 0xB6, 0x75]))).lowerBound
+        var damaged = whole
+        damaged.replaceSubrange(cluster..<(cluster + 4), with: [0, 0, 0, 0])
+        for (name, data) in [("cut", whole.prefix(whole.count - 200)), ("damaged", damaged)] {
+            let file = folder.appendingPathComponent(name + ".mkv")
+            try data.write(to: file)
+            let result = await FileInspection.read(file)
+            XCTAssertNil(result.warning, name)
+            XCTAssertEqual(result.duration, intact.duration, name)
+            XCTAssertEqual(result.tracks.map(\.input), intact.tracks.map(\.input), name)
+            XCTAssertEqual(result.chapters.map(\.title), ["Arrival", "پایان"], name)
+        }
+    }
+
+    func testFFmpegReportDescribesOtherContainers() throws {
+        let file = try XCTUnwrap(FileInspection(report: """
+        Input #0, matroska,webm, from '/x/Troy.mkv':
+          Metadata:
+            title           : Troy
+          Duration: 03:16:18.58, start: 0.000000, bitrate: 12345 kb/s
+          Chapters:
+            Chapter #0:0: start 0.000000, end 300.500000
+              Metadata:
+                title           : Opening
+            Chapter #0:1: start 300.500000, end 11778.000000
+          Stream #0:0(eng): Video: h264 (High), yuv420p(tv, bt709, progressive), 1920x800 [SAR 1:1 DAR 12:5], 23.98 fps, 23.98 tbr, 1k tbn (default)
+          Stream #0:1[0x81](eng): Audio: dts (DTS-HD MA), 48000 Hz, 5.1(side), s16p, 1536 kb/s (default)
+              Metadata:
+                title           : Surround
+          Stream #0:2(per): Audio: aac (LC), 48000 Hz, stereo, fltp
+          Stream #0:3(per): Subtitle: subrip (srt) (forced)
+          Stream #0:4: Subtitle: hdmv_pgs_subtitle (pgssub), 1920x1080
+          Stream #0:5: Video: mjpeg (Baseline), yuvj420p(pc), 600x900, 90k tbr (attached pic)
+        Stream mapping:
+        Output #0, null, to 'pipe:':
+          Stream #0:0(eng): Video: h264 (High), yuv420p, 1920x800
+        """))
+        XCTAssertEqual(file.duration, "03:16:18.580")
+        XCTAssertEqual(file.tags["title"], "Troy")
+        XCTAssertEqual(file.chapters.map(\.time), ["00:00:00.000", "00:05:00.500"])
+        XCTAssertEqual(file.chapters.map(\.title), ["Opening", "Chapter 02"])
+        XCTAssertEqual(file.videoStream?.codec, "H.264")
+        XCTAssertEqual(file.videoStream?.width, 1920)
+        XCTAssertEqual(file.videoStream?.rate, 23.98)
+        XCTAssertTrue(OutputOptions().copiesVideo(try XCTUnwrap(file.videoStream)))
+        XCTAssertEqual(file.tracks.map(\.codec), ["DTS", "AAC", "SubRip", "PGS"])
+        XCTAssertEqual(file.tracks.map(\.channels), [6, 2, 0, 0])
+        XCTAssertEqual(file.tracks.map(\.language), ["English", "Persian", "Persian", "Unknown"])
+        XCTAssertEqual(file.tracks.map(\.sourceIndex), [0, 1, 0, 1])
+        XCTAssertEqual(file.tracks[0].sourceLabel, "Surround")
+        XCTAssertEqual(file.tracks[2].forced, "Yes")
+        XCTAssertEqual(file.tracks[3].encoding, "Bitmap")
+        XCTAssertNil(FileInspection(report: "Error opening input"))
+    }
+
+    func testFFmpegReadsFilesTheSystemCannot() async throws {
+        let url = try XCTUnwrap(Bundle(for: ImportTests.self).url(forResource: "Sample", withExtension: "avi"))
+        let file = await FileInspection.read(url)
+        XCTAssertNil(file.warning)
+        XCTAssertEqual(file.videoStream?.width, 320)
+        XCTAssertEqual(file.tracks.map(\.codec), ["MP3"])
+        let item = QueueItem(.placeholder(for: "Sample.avi"))
+        item.sourceURL = url
+        item.install(file)
+        let folder = FileManager.default.temporaryDirectory
+        let result = try await M4VEncoder.encode(XCTUnwrap(EncodingPlan(item)), in: folder) { _ in }
+        defer { try? FileManager.default.removeItem(at: result.url) }
+        XCTAssertTrue(result.warnings.isEmpty)
+        let output = await FileInspection.read(result.url)
+        XCTAssertEqual(output.tracks.map(\.codec), ["AAC"])
+        XCTAssertEqual(output.videoStream?.codec, "H.264")
+    }
+
     func testInvalidLengthDoesNotCreateFakeTracks() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mkv")
         defer { try? FileManager.default.removeItem(at: url) }

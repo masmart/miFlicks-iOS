@@ -57,7 +57,7 @@ final class EncoderRun: @unchecked Sendable {
     }
 
     private func append(_ text: String) {
-        lock.withLock { if log.utf8.count < 65_536 { log += text } }
+        lock.withLock { if log.utf8.count < 1_000_000 { log += text } }
     }
 
     /// Returns true to stop the encoder.
