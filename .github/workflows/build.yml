@@ -1,0 +1,87 @@
+name: Build miFlicks for iPad
+run-name: miFlicks for iPad${{ inputs.publish && ' · release' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release with the version set in the Xcode project
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Test
+        run: |
+          set -euo pipefail
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(sorted((k,x['udid']) for k in d for x in d[k] if x['name'].startswith('iPad'))[-1][1])")
+          xcodebuild -project miFlicks.xcodeproj -scheme miFlicks -derivedDataPath "$RUNNER_TEMP/test" \
+            -destination "id=$id" -parallel-testing-enabled NO -quiet test
+
+      - name: Package
+        id: package
+        run: |
+          set -euo pipefail
+          xcodebuild -project miFlicks.xcodeproj -scheme miFlicks -derivedDataPath "$RUNNER_TEMP/app" -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet build
+          app="$RUNNER_TEMP/app/Build/Products/Release-iphoneos/miFlicks.app"
+          version=$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")
+          test -f "$app/Frameworks/FFmpeg.framework/FFmpeg"
+          test "$(lipo -archs "$app/miFlicks")" = arm64
+          mkdir -p Payload dist
+          ditto "$app" Payload/miFlicks.app
+          zip -qry "dist/miFlicks-$version-iPad-unsigned.ipa" Payload
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: miFlicks-iPad
+          path: dist/*.ipa
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  release:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: miFlicks-iPad
+
+      - name: Publish
+        run: |
+          set -euo pipefail
+          # The app contains catalog keys. Never publish it from a public repository.
+          test "$(gh api "repos/$GH_REPO" --jq .private)" = true
+          sha256sum ./*.ipa | sed 's# \./# #' > "miFlicks-$VERSION-iPad-unsigned.ipa.sha256"
+          previous=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')
+          {
+            echo "For iPad with iPadOS 17 or later."
+            if [ -n "$previous" ]; then
+              printf '\n### Changes since %s\n\n' "$previous"
+              gh api "repos/$GH_REPO/compare/$previous...$GITHUB_SHA" --jq '.commits | reverse | .[] | "- " + (.commit.message | split("\n")[0])'
+            fi
+            printf '\n### Install\n\nOpen the project in Xcode and run it on your iPad with a free Apple ID. The [README](https://github.com/%s/blob/v%s/README.md) lists the steps.\n\nThe `.ipa` file is not signed. An iPad cannot open it directly. It is only for tools that sign apps with your own Apple ID.\n\n**Keep this build private.** It contains the catalog keys.\n' "$GH_REPO" "$VERSION"
+          } > notes.md
+          gh release create "v$VERSION" ./*.ipa ./*.sha256 --target "$GITHUB_SHA" --title "miFlicks $VERSION for iPad" --notes-file notes.md
