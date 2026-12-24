@@ -69,6 +69,21 @@ struct WorkspaceView: View {
         importing = true
     }
 
+    /// Draws its own background. Some system versions replace the tint of a toolbar button with white,
+    /// which made the white title invisible.
+    private var startButton: some View {
+        Button { workspace.toggleEncoding() } label: {
+            Text(workspace.isEncoding ? "Stop" : "Start").fontWeight(.semibold)
+                .foregroundStyle(.white.opacity(workspace.canToggle ? 1 : 0.5))
+                .padding(.horizontal, 16).frame(height: 40)
+                .background(workspace.canToggle ? (workspace.isEncoding ? Color.red : Color.blue) : Color(white: 0.34), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!workspace.canToggle)
+        .accessibilityIdentifier("start")
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarLeading) {
             Menu {
@@ -89,15 +104,12 @@ struct WorkspaceView: View {
                     Button("Clear Queue", role: .destructive) { workspace.clear() }
                 } message: { Text("The video files stay in place.") }
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { workspace.toggleEncoding() } label: {
-                Text(workspace.isEncoding ? "Stop" : "Start").fontWeight(.semibold)
-                    .foregroundStyle(.white.opacity(workspace.canToggle ? 1 : 0.5))
-            }
-                .buttonStyle(.borderedProminent)
-                .tint(workspace.isEncoding ? .red : .accentColor)
-                .disabled(!workspace.canToggle)
-                .accessibilityIdentifier("start")
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarTrailing) { startButton }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { startButton }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             if !compact {
                 Button { workspace.inspectorVisible.toggle() } label: {
                     Label(workspace.inspectorVisible ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right")
