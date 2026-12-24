@@ -3,6 +3,7 @@ import SwiftUI
 
 struct QueueView: View {
     @Bindable var workspace: Workspace
+    let compact: Bool
     let add: () -> Void
     @State private var isTargeted = false
     private let background = Color(white: 0.137)
@@ -10,9 +11,9 @@ struct QueueView: View {
     var body: some View {
         ScrollViewReader { reader in
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 270), spacing: 14, alignment: .top)], alignment: .leading, spacing: 22) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 140 : 190, maximum: 270), spacing: 14, alignment: .top)], alignment: .leading, spacing: 22) {
                     ForEach(workspace.items) { item in
-                        QueueTile(item: item, workspace: workspace).id(item.id)
+                        QueueTile(item: item, workspace: workspace, compact: compact).id(item.id)
                     }
                 }
                 .padding(16)
@@ -40,7 +41,7 @@ struct QueueView: View {
         VStack(spacing: 14) {
             Image(systemName: "film.stack").font(.system(size: 54)).foregroundStyle(.white.opacity(0.35))
             Text("Add videos to begin").font(.title3.weight(.semibold))
-            Text("Choose them from Files or drag them here.").foregroundStyle(.white.opacity(0.6))
+            Text(compact ? "Choose them from Files." : "Choose them from Files or drag them here.").foregroundStyle(.white.opacity(0.6))
             Button("Add Videos…", action: add).buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)
         }
         .foregroundStyle(.white.opacity(0.9)).multilineTextAlignment(.center).padding(24)
@@ -68,14 +69,18 @@ struct QueueView: View {
 private struct QueueTile: View {
     let item: QueueItem
     let workspace: Workspace
+    let compact: Bool
     @State private var preview: URL?
 
-    private var selected: Bool { workspace.selection == item.id }
+    private var selected: Bool { !compact && workspace.selection == item.id }
     private var active: Bool { workspace.currentID == item.id }
 
     var body: some View {
         VStack(spacing: 6) {
-            Button { workspace.select(item.id) } label: {
+            Button {
+                workspace.select(item.id)
+                workspace.detailVisible = compact
+            } label: {
                 VStack(spacing: 4) {
                     cover
                         .overlay(alignment: .bottom) {
@@ -84,11 +89,11 @@ private struct QueueTile: View {
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                         .padding(6)
                         .background(.white.opacity(selected ? 0.3 : 0), in: RoundedRectangle(cornerRadius: 11))
-                        .frame(maxWidth: .infinity).frame(height: 170)
+                        .frame(maxWidth: .infinity).frame(height: compact ? 150 : 170)
                     Text(item.queueTitle).font(.subheadline).lineLimit(2).multilineTextAlignment(.center)
                     Text(item.metadata.year.isEmpty ? " " : item.metadata.year).font(.caption)
                 }
-                .foregroundStyle(.white.opacity(selected ? 0.95 : 0.68))
+                .foregroundStyle(.white.opacity(selected || compact ? 0.95 : 0.68))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

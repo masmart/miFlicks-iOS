@@ -7,19 +7,38 @@ struct WorkspaceView: View {
     @State private var importing = false
     @State private var source = Source.files
     @State private var confirmClear = false
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.colorScheme) private var appearance
+
+    @State private var space: CGFloat = 1000
+
+    /// An iPhone, an upright iPad mini or a narrow window shows the details on a second screen instead of beside
+    /// the queue. Below this width the system would cover the queue with them.
+    private var compact: Bool { width == .compact || space < 780 }
 
     var body: some View {
         NavigationStack {
-            QueueView(workspace: workspace, add: { add(.files) })
+            QueueView(workspace: workspace, compact: compact, add: { add(.files) })
                 .navigationTitle("miFlicks")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbarColorScheme(.dark, for: .navigationBar)
+                .navigationDestination(isPresented: Binding(
+                    get: { compact && workspace.detailVisible }, set: { workspace.detailVisible = $0 }
+                )) {
+                    InspectorPanel(workspace: workspace)
+                        .navigationTitle(workspace.selected?.queueTitle ?? "")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbarColorScheme(appearance, for: .navigationBar)
+                        .environment(\.colorScheme, appearance)
+                }
         }
         // The queue is dark in both appearances, so its buttons and title must be light.
         .environment(\.colorScheme, .dark)
-        .inspector(isPresented: $workspace.inspectorVisible) {
+        .inspector(isPresented: Binding(
+            get: { !compact && workspace.inspectorVisible }, set: { if !compact { workspace.inspectorVisible = $0 } }
+        )) {
             InspectorPanel(workspace: workspace)
                 .inspectorColumnWidth(min: 340, ideal: Layout.inspector, max: 460)
         }
@@ -31,6 +50,7 @@ struct WorkspaceView: View {
             case .failure(let error): workspace.importMessage = error.localizedDescription
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { space = $0 }
         .sheet(isPresented: $workspace.settingsVisible) { SettingsView(workspace: workspace) }
         .alert("Add Videos", isPresented: shown(\.importMessage)) {
             Button("OK") {}
@@ -78,10 +98,12 @@ struct WorkspaceView: View {
                 .tint(workspace.isEncoding ? .red : .accentColor)
                 .disabled(!workspace.canToggle)
                 .accessibilityIdentifier("start")
-            Button { workspace.inspectorVisible.toggle() } label: {
-                Label(workspace.inspectorVisible ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right")
+            if !compact {
+                Button { workspace.inspectorVisible.toggle() } label: {
+                    Label(workspace.inspectorVisible ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right")
+                }
+                .keyboardShortcut("i", modifiers: [.command, .option])
             }
-            .keyboardShortcut("i", modifiers: [.command, .option])
         }
     }
 }

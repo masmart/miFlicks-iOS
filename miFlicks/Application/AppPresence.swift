@@ -21,7 +21,7 @@ final class AppPresence {
     func keepAwake(_ on: Bool) { UIApplication.shared.isIdleTimerDisabled = on }
 }
 
-/// From iPadOS 26 on, work started with a tap may go on in the background while iPadOS shows its progress.
+/// From iOS 26 on, work started with a tap may go on in the background while the system shows its progress.
 /// Earlier versions pause the encoder until the app is open again.
 @MainActor @Observable
 final class BackgroundActivity {

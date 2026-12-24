@@ -85,7 +85,7 @@ struct MetadataSettings: View {
                     } header: {
                         Text("Search")
                     } footer: {
-                        Text("Automatic lookup sends a cleaned title and episode information to the selected service. Your video and folder path stay on your iPad. Credentials are stored in Keychain.")
+                        Text("Automatic lookup sends a cleaned title and episode information to the selected service. Your video and folder path stay on your \(UIDevice.kind). Credentials are stored in Keychain.")
                     }
                     Section {
                         Button("Import Keys…") { importing = true }

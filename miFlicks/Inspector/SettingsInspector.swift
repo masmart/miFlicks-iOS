@@ -57,7 +57,7 @@ struct SettingsInspector: View {
                 FormRow(label: "Filename", labelWidth: labelWidth) {
                     M4VNameField(item: item)
                 }
-                Text(item.output.folder == nil ? "Saved in Files under On My iPad, miFlicks. The original stays in place."
+                Text(item.output.folder == nil ? "Saved in Files under On My \(UIDevice.kind), miFlicks. The original stays in place."
                      : "The original stays in place.")
                     .font(.footnote).foregroundStyle(.secondary)
             }

@@ -11,12 +11,10 @@ struct RuleSettings: View {
     var body: some View {
         List {
             Section {
-                Picker("Event", selection: $event) {
+                Picker("Run", selection: $event) {
                     ForEach(Rule.Event.allCases) { Text($0.rawValue).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden()
             }
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             Section {
                 ForEach(rules) { rule in
                     HStack {
@@ -129,21 +127,23 @@ struct RuleEditor: View {
     }
 
     private func row(_ condition: Binding<Rule.Condition>) -> some View {
-        HStack {
-            Picker("Field", selection: condition.field) {
-                ForEach(Rule.Condition.Field.allCases) { Text($0.rawValue).tag($0) }
+        VStack(alignment: .leading) {
+            HStack {
+                Picker("Field", selection: condition.field) {
+                    ForEach(Rule.Condition.Field.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden()
+                Picker("Comparison", selection: condition.comparison) {
+                    ForEach(Rule.Condition.Comparison.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden()
             }
-            .labelsHidden().fixedSize()
-            Picker("Comparison", selection: condition.comparison) {
-                ForEach(Rule.Condition.Comparison.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .labelsHidden().fixedSize()
             TextField("Value", text: condition.value)
         }
     }
 
     private func row(_ action: Binding<Rule.Action>) -> some View {
-        HStack {
+        VStack(alignment: .leading) {
             Picker("Action", selection: Binding(get: { action.wrappedValue.kind }, set: { kind in
                 action.wrappedValue = Rule.Action(id: action.wrappedValue.id, kind: kind, value: kind.initialValue)
             })) {
@@ -151,7 +151,6 @@ struct RuleEditor: View {
             }
             .labelsHidden().fixedSize()
             value(action)
-            Spacer(minLength: 0)
         }
     }
 

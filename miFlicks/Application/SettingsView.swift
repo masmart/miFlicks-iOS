@@ -45,7 +45,7 @@ struct SettingsView: View {
                     }
                     Toggle("Optimize for Streaming", isOn: $settings.values.optimize)
                 } header: { Text("New Videos") } footer: {
-                    Text("These settings apply to videos you add from now on. The miFlicks folder is in Files under On My iPad.")
+                    Text("These settings apply to videos you add from now on. The miFlicks folder is in Files under On My \(UIDevice.kind).")
                 }
                 Section {
                     NavigationLink("Presets") { PresetSettings(settings: settings) }

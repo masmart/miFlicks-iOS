@@ -189,7 +189,7 @@ extension OutputOptions {
         return hevc ? (highQuality ? 20 : 24) : (highQuality ? 17 : 20)
     }
 
-    /// The iPad's encoder works with a bit rate instead of a rate factor. The factor picks it:
+    /// Apple's hardware encoder works with a bit rate instead of a rate factor. The factor picks it:
     /// 8 Mbps for 1080p at 30 fps in H.264, twice that for every 6 points less, and 40% less for HEVC.
     func videoBitrate(hevc: Bool, for video: VideoStream?, source: Int?) -> Int {
         let size = video?.outputSize(limit: heightLimit) ?? ((heightLimit ?? 1080) * 16 / 9, heightLimit ?? 1080)

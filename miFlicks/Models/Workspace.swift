@@ -17,6 +17,8 @@ final class Workspace {
     private var pendingSelection: UUID?
     var inspector: InspectorTab = .metadata
     var inspectorVisible = true
+    /// The details screen on an iPhone.
+    var detailVisible = false
     var currentID: UUID?
     var position = 0
     var batchCount = 0
@@ -79,6 +81,7 @@ final class Workspace {
     func show(_ tab: InspectorTab) {
         inspector = tab
         inspectorVisible = true
+        detailVisible = selected != nil
     }
 
     func step(by delta: Int) {

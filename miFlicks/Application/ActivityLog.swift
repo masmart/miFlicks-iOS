@@ -1,6 +1,6 @@
 import Foundation
 
-/// Plain text history kept on this iPad. It lists files, results and errors, never credentials.
+/// Plain text history kept on this device. It lists files, results and errors, never credentials.
 final class ActivityLog: @unchecked Sendable {
     static let app = ActivityLog()
 

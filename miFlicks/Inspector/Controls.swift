@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension UIDevice {
+    /// "iPhone" or "iPad", as in the name of the storage in Files.
+    static let kind = current.model
+}
+
 enum Layout {
     static let inspector: CGFloat = 400
     static let label: CGFloat = 126

@@ -105,6 +105,7 @@ struct MetadataLookupPopover: View {
         }
         .padding(18)
         .frame(minWidth: 300, idealWidth: 480, maxWidth: .infinity, minHeight: 300, idealHeight: 460, maxHeight: .infinity)
+        .presentationDragIndicator(.visible)
         .task(id: SearchID(query: query, attempt: retry)) { await search(query) }
         .task(id: loadingNext) {
             if loadingNext { await appendPage(to: query) }
@@ -296,6 +297,7 @@ struct ArtworkPopover: View {
             .padding(16)
         }
         .frame(minWidth: 300, idealWidth: 520, maxWidth: .infinity, minHeight: 300, idealHeight: 480, maxHeight: .infinity)
+        .presentationDragIndicator(.visible)
         .overlay {
             if images.isEmpty {
                 VStack(spacing: 10) {

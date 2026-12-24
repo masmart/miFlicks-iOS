@@ -12,7 +12,7 @@ enum ExportState: Equatable {
 }
 
 extension OutputOptions {
-    /// Shown in Files as On My iPad › miFlicks.
+    /// Shown in Files as On My iPhone or On My iPad › miFlicks.
     static var library: URL { URL.documentsDirectory }
 
     /// Never fall back to another folder silently. The user expects the video in the one they chose.
@@ -47,7 +47,7 @@ extension Workspace {
                 do {
                     return try await M4VEncoder.encode(job, in: folder, progress: progress)
                 } catch {
-                    // iPadOS can take the encoder away from an app in the background. Repeat that video later.
+                    // The system can take the encoder away from an app in the background. Repeat that video later.
                     guard !Task.isCancelled, !(error is CancellationError), presence.departures != departures else { throw error }
                     ActivityLog.app.write("Interrupted \(job.source.lastPathComponent). \(error.localizedDescription)")
                     try await presence.waitUntilActive()

@@ -1,5 +1,5 @@
-name: Build miFlicks for iPad
-run-name: miFlicks for iPad${{ inputs.publish && ' · release' || '' }}
+name: Build miFlicks for iPhone and iPad
+run-name: miFlicks for iPhone and iPad${{ inputs.publish && ' · release' || '' }}
 
 on:
   workflow_dispatch:
@@ -42,12 +42,12 @@ jobs:
           test "$(lipo -archs "$app/miFlicks")" = arm64
           mkdir -p Payload dist
           ditto "$app" Payload/miFlicks.app
-          zip -qry "dist/miFlicks-$version-iPad-unsigned.ipa" Payload
+          zip -qry "dist/miFlicks-$version-iOS-unsigned.ipa" Payload
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: miFlicks-iPad
+          name: miFlicks-iOS
           path: dist/*.ipa
           compression-level: 0
           retention-days: 7
@@ -67,21 +67,21 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: miFlicks-iPad
+          name: miFlicks-iOS
 
       - name: Publish
         run: |
           set -euo pipefail
           # The app contains catalog keys. Never publish it from a public repository.
           test "$(gh api "repos/$GH_REPO" --jq .private)" = true
-          sha256sum ./*.ipa | sed 's# \./# #' > "miFlicks-$VERSION-iPad-unsigned.ipa.sha256"
+          sha256sum ./*.ipa | sed 's# \./# #' > "miFlicks-$VERSION-iOS-unsigned.ipa.sha256"
           previous=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')
           {
-            echo "For iPad with iPadOS 17 or later."
+            echo "For iPhone and iPad with iOS or iPadOS 17 or later."
             if [ -n "$previous" ]; then
               printf '\n### Changes since %s\n\n' "$previous"
               gh api "repos/$GH_REPO/compare/$previous...$GITHUB_SHA" --jq '.commits | reverse | .[] | "- " + (.commit.message | split("\n")[0])'
             fi
-            printf '\n### Install\n\nOpen the project in Xcode and run it on your iPad with a free Apple ID. The [README](https://github.com/%s/blob/v%s/README.md) lists the steps.\n\nThe `.ipa` file is not signed. An iPad cannot open it directly. It is only for tools that sign apps with your own Apple ID.\n\n**Keep this build private.** It contains the catalog keys.\n' "$GH_REPO" "$VERSION"
+            printf '\n### Install\n\nOpen the project in Xcode and run it on your iPhone or iPad with a free Apple ID. The [README](https://github.com/%s/blob/v%s/README.md) lists the steps.\n\nThe `.ipa` file is not signed. A device cannot open it directly. It is only for tools that sign apps with your own Apple ID.\n\n**Keep this build private.** It contains the catalog keys.\n' "$GH_REPO" "$VERSION"
           } > notes.md
-          gh release create "v$VERSION" ./*.ipa ./*.sha256 --target "$GITHUB_SHA" --title "miFlicks $VERSION for iPad" --notes-file notes.md
+          gh release create "v$VERSION" ./*.ipa ./*.sha256 --target "$GITHUB_SHA" --title "miFlicks $VERSION for iPhone and iPad" --notes-file notes.md
