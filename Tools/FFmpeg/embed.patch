@@ -1,0 +1,123 @@
+--- a/fftools/embed.h
++++ b/fftools/embed.h
+@@ -0,0 +1,18 @@
++#ifndef FFTOOLS_EMBED_H
++#define FFTOOLS_EMBED_H
++
++#include <stdint.h>
++
++/** Receives one piece of log text. Any thread may call it. */
++typedef void (*ffmpeg_embed_log)(void *context, const char *text);
++
++/** Receives the position in the output in microseconds, or -1 when it is not known.
++ *  Return nonzero to stop the run. Any thread may call it. */
++typedef int (*ffmpeg_embed_poll)(void *context, int64_t time);
++
++/** Runs the ffmpeg program with these arguments and returns its exit code, 0 for success.
++ *  The program keeps its state in globals, so allow only one run at a time. */
++__attribute__((visibility("default")))
++int ffmpeg_embed_run(int argc, char **argv, void *context, ffmpeg_embed_log log, ffmpeg_embed_poll poll);
++
++#endif
+--- a/fftools/ffmpeg.c
++++ b/fftools/ffmpeg.c
+@@ -102,6 +102,8 @@
+ 
+ atomic_uint nb_output_dumped = 0;
+ 
++#include "embed.h"
++
+ static BenchmarkTimeStamps current_time;
+ AVIOContext *progress_avio = NULL;
+ 
+@@ -204,6 +206,9 @@
+ 
+ void term_init(void)
+ {
++    /* The app owns its signals and has no terminal. */
++    return;
++
+ #if defined __linux__
+     struct sigaction action = {0};
+     action.sa_handler = sigterm_handler;
+@@ -314,8 +319,20 @@
+     return -1;
+ }
+ 
++static void *embed_context;
++static ffmpeg_embed_log embed_log;
++static ffmpeg_embed_poll embed_poll;
++
++static int embed_stopped(int64_t time)
++{
++    if (embed_poll && embed_poll(embed_context, time))
++        received_nb_signals = 2;
++    return received_nb_signals;
++}
++
+ static int decode_interrupt_cb(void *ctx)
+ {
++    embed_stopped(-1);
+     return received_nb_signals > atomic_load(&transcode_init_done);
+ }
+ 
+@@ -920,7 +937,7 @@
+     while (!sch_wait(sch, stats_period, &transcode_ts)) {
+         int64_t cur_time= av_gettime_relative();
+ 
+-        if (received_nb_signals)
++        if (embed_stopped(transcode_ts == AV_NOPTS_VALUE ? -1 : transcode_ts))
+             break;
+ 
+         /* if 'q' pressed, exits */
+@@ -992,7 +1009,7 @@
+ #endif
+ }
+ 
+-int main(int argc, char **argv)
++static int ffmpeg_main(int argc, char **argv)
+ {
+     Scheduler *sch = NULL;
+ 
+@@ -1070,3 +1087,41 @@
+ 
+     return ret;
+ }
++
++/* Runs the program inside an app. State that a second run would see is reset here. */
++
++static void embed_log_line(void *source, int level, const char *format, va_list arguments)
++{
++    static _Thread_local int prefix = 1;
++    char line[1024];
++
++    if ((level & 0xff) > av_log_get_level())
++        return;
++    av_log_format_line2(source, level, format, arguments, line, sizeof(line), &prefix);
++    embed_log(embed_context, line);
++}
++
++int ffmpeg_embed_run(int argc, char **argv, void *context, ffmpeg_embed_log log, ffmpeg_embed_poll poll)
++{
++    int ret;
++
++    nb_input_files = nb_output_files = nb_filtergraphs = nb_decoders = 0;
++    received_sigterm = received_nb_signals = ffmpeg_exited = 0;
++    copy_ts_first_pts = AV_NOPTS_VALUE;
++    atomic_store(&nb_output_dumped, 0);
++    atomic_store(&transcode_init_done, 0);
++    exit_on_error = 0;
++    embed_context = context;
++    embed_log = log;
++    embed_poll = poll;
++    av_log_set_level(AV_LOG_INFO);
++    av_log_set_callback(embed_log_line);
++
++    ret = ffmpeg_main(argc, argv);
++
++    av_log_set_callback(av_log_default_callback);
++    embed_context = NULL;
++    embed_log = NULL;
++    embed_poll = NULL;
++    return ret;
++}
