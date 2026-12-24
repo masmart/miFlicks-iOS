@@ -205,7 +205,8 @@ struct EncodingPlan {
             }
             args += ["-metadata:s:\(spec)", "handler_name=" + (track.sourceLabel?.nonempty ?? track.kind.rawValue)]
             if subtitle {
-                args += ["-c:\(spec)", "mov_text", "-disposition:\(spec)", track.forced == "Yes" ? "forced" : "0"]
+                args += ["-c:\(spec)", "mov_text", "-disposition:\(spec)", track.forced == "Yes" ? "forced" : "0",
+                         "-bsf:\(spec)", Self.subtitleTiming]
                 subtitles += 1
             } else {
                 args += try audioOptions(track, spec: spec)
@@ -215,6 +216,14 @@ struct EncodingPlan {
         }
         return args
     }
+
+    /// M4V shows one subtitle at a time, and `-xerror` stops at two that start together. Such lines share
+    /// their time: the first keeps half of it and the next one follows.
+    private static let subtitleTiming: String = {
+        let share = #"max(1\,min(DURATION\,PREV_OUTDURATION)/2)"#
+        return #"setts=ts=if(gt(DTS\,PREV_OUTDTS)\,DTS\,PREV_OUTDTS+"# + share
+            + #"):duration=if(gt(DTS\,PREV_OUTDTS)\,DURATION\,max(1\,DTS+DURATION-PREV_OUTDTS-"# + share + "))"
+    }()
 
     private func audioOptions(_ track: Track, spec: String) throws -> [String] {
         if output.copiesAudio(track) { return ["-c:\(spec)", "copy"] }

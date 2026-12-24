@@ -231,6 +231,21 @@ final class EncodingTests: XCTestCase {
         XCTAssertNotNil(try Data(contentsOf: result.url).range(of: Data("سلام دنيا".utf8)))
     }
 
+    func testSubtitlesThatStartTogetherAreBothKept() async throws {
+        let folder = try temporaryFolder()
+        let url = try XCTUnwrap(Bundle(for: EncodingTests.self).url(forResource: "Overlap", withExtension: "mkv"))
+        let item = QueueItem(.placeholder(for: "Overlap.mkv"))
+        item.sourceURL = url
+        item.install(await FileInspection.read(url))
+        let result = try await M4VEncoder.encode(XCTUnwrap(EncodingPlan(item)), in: folder) { _ in }
+        let data = try Data(contentsOf: result.url)
+        for text in ["Left", "Right", "Third", "Song", "Talk", "End"] {
+            XCTAssertNotNil(data.range(of: Data(text.utf8)), text)
+        }
+        let texts = try await AVURLAsset(url: result.url).loadTracks(withMediaType: .subtitle)
+        XCTAssertEqual(texts.count, 1)
+    }
+
     func testProfileMenusShowTheResult() {
         var output = OutputOptions()
         let video = VideoStream(codec: "H.264", width: 1920, height: 800, avcConfiguration: "High@4.1")
