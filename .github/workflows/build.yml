@@ -8,6 +8,10 @@ on:
         description: Publish a release with the version set in the Xcode project
         type: boolean
         default: false
+      allow_public:
+        description: Publish even while the repository is public, although the app contains the catalog keys
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,6 +68,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.build.outputs.version }}
+      ALLOW_PUBLIC: ${{ inputs.allow_public }}
     steps:
       - uses: actions/download-artifact@v5
         with:
@@ -72,8 +77,8 @@ jobs:
       - name: Publish
         run: |
           set -euo pipefail
-          # The app contains catalog keys. Never publish it from a public repository.
-          test "$(gh api "repos/$GH_REPO" --jq .private)" = true
+          # The app contains catalog keys. Publish it from a public repository only on request.
+          test "$ALLOW_PUBLIC" = true || test "$(gh api "repos/$GH_REPO" --jq .private)" = true
           sha256sum ./*.ipa | sed 's# \./# #' > "miFlicks-$VERSION-iOS-unsigned.ipa.sha256"
           previous=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')
           {
